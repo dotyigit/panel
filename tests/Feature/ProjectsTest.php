@@ -22,6 +22,7 @@ use App\Support\ServiceTemplates\ServiceTemplateCatalog;
 use App\Support\ServiceTemplates\TemplateDeployment;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\Request as GatewayRequest;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -1331,6 +1332,29 @@ test('the project list and map use the same service icons as the service pages',
         ->and($nodes['api']['image'])->toBe('web:1')
         ->and($nodes['api']['href'])->toBe($workspace->url("machines/{$web->id}/services/docker:web"))
         ->and($nodes['data']['icon'])->toBeNull();
+});
+
+test('a project keeps the app icon after a failed first deploy until the user removes it', function () {
+    Storage::fake('public');
+    [$workspace, $web, , $base] = projectSetup();
+    projectDeploy($web, 'demo', ['type' => 'deploy', 'service' => 'demo', 'repo' => 'https://github.com/acme/demo', 'commit' => str_repeat('b', 40)])
+        ->forceFill(['state' => 'failed'])->save();
+    $project = $workspace->projects()->create(['name' => 'Demo']);
+    $project->nodes()->create(['environment_id' => $project->production()->id, 'machine_id' => $web->id, 'name' => 'demo', 'kind' => 'app']);
+    $url = $base."/machines/{$web->id}/services/app:demo";
+    $this->actingAs($workspace->owner)->post($url.'/icon', ['icon' => UploadedFile::fake()->image('demo.png', 64, 64)])->assertRedirect();
+    $icon = $this->get($url)->assertOk()->inertiaProps('service.icon');
+    expect($icon)->toBeString();
+
+    $this->get($base.'/projects')->assertInertia(fn (Assert $page) => $page
+        ->where('projects.0.environments.0.icon', $icon));
+    $this->get($base."/projects/{$project->uid}")->assertInertia(fn (Assert $page) => $page
+        ->where('nodes.0.icon', $icon)
+        ->where('nodes.0.href', null));
+
+    $this->delete($url.'/icon')->assertRedirect();
+    $this->get($base.'/projects')->assertInertia(fn (Assert $page) => $page
+        ->where('projects.0.environments.0.icon', null));
 });
 
 test('a project shows as deploying while a deploy runs, stopped when its app is stopped, and down when its only deploy failed', function () {

@@ -153,6 +153,10 @@ final class ProjectFacts
             }
         }
         $container = $web ?? $containers[0] ?? null;
+        $iconSource = $container;
+        if ($iconSource === null && $node->isApp() && AppDeploys::isApp($job)) {
+            $iconSource = ['key' => "app:{$node->name}"];
+        }
         $image = $web === null
             ? collect($containers)->map(fn (array $c) => $c['details']['image'] ?? null)->first(fn ($image) => is_string($image) && $image !== '')
             : ($web['details']['image'] ?? null);
@@ -173,7 +177,7 @@ final class ProjectFacts
                 : $this->kindOf($spec),
             'service' => $container['key'] ?? null,
             'image' => is_string($image) && $image !== '' ? $image : null,
-            'icon' => $container === null ? null : ServiceLabels::iconUrl($node->machine, $container),
+            'icon' => $iconSource === null ? null : ServiceLabels::iconUrl($node->machine, $iconSource),
             'domain' => is_string($domains[0] ?? null) ? $domains[0] : null,
             'port' => is_numeric($port) ? (int) $port : null,
             'by' => $latest?->user === null ? null : ['name' => $latest->user->name, 'avatar' => $latest->user->avatar],
